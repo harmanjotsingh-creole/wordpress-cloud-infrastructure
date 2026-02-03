@@ -1,0 +1,120 @@
+%% Architecture Requirements Fulfillment
+%% Visual representation of how each requirement is met
+
+graph TB
+    subgraph "Requirement 1: Multi-Tier Architecture"
+        R1[🎯 Requirement:<br/>Break down into tiers]
+        
+        T1[📱 Tier 1: Load Balancing<br/>Application Load Balancer<br/>Public Subnets]
+        T2[🖥️ Tier 2: Application<br/>Reader ASG 2-5 instances<br/>Writer ASG 1 instance<br/>Private Subnets]
+        T3[💾 Tier 3: Database<br/>EFS with SQLite<br/>Multi-AZ Storage<br/>Private Subnets]
+        T4[📊 Tier 4: Monitoring<br/>CloudWatch Logs/Metrics/Dashboard<br/>Off-Host Centralized]
+        T5[🔐 Tier 5: Security<br/>IAM Roles, Parameter Store<br/>Security Groups]
+        T6[🌐 Tier 6: Networking<br/>VPC, NAT Gateway<br/>Multi-AZ Setup]
+        
+        R1 --> T1
+        R1 --> T2
+        R1 --> T3
+        R1 --> T4
+        R1 --> T5
+        R1 --> T6
+    end
+    
+    subgraph "Requirement 2: Ansible Provisioning"
+        R2[🎯 Requirement:<br/>Provisioned via Ansible]
+        
+        A1[📦 Ansible Playbooks<br/>Stored in S3]
+        A2[🏗️ Roles:<br/>Docker, CloudWatch, EFS<br/>Security, Application]
+        A3[⚙️ Execution:<br/>User-data downloads from S3<br/>Runs on instance boot]
+        A4[🔄 Idempotent:<br/>Safe to re-run<br/>Configuration Management]
+        
+        R2 --> A1
+        A1 --> A2
+        A2 --> A3
+        A3 --> A4
+    end
+    
+    subgraph "Requirement 3: Automated Deployment"
+        R3[🎯 Requirement:<br/>Automated CI/CD]
+        
+        CD1[📦 GitHub Actions<br/>Triggered on push]
+        CD2[🐳 Docker Build<br/>Multi-stage build<br/>Push to ECR]
+        CD3[🏗️ Infrastructure Deploy<br/>Terraform Apply<br/>Create/Update all resources]
+        CD4[🧪 Automated Testing<br/>Health checks at:<br/>- Docker level<br/>- ALB level<br/>- CI/CD level]
+        CD5[⚡ Performance Tests<br/>k6 load testing<br/>Regression detection]
+        
+        R3 --> CD1
+        CD1 --> CD2
+        CD2 --> CD3
+        CD3 --> CD4
+        CD4 --> CD5
+    end
+    
+    subgraph "Requirement 4: Daily Backups"
+        R4[🎯 Requirement:<br/>Daily backups]
+        
+        B1[⏰ Cron Schedule<br/>Daily at 2 AM UTC]
+        B2[💾 SQLite .backup<br/>Atomic consistent snapshot]
+        B3[☁️ Upload to S3<br/>Encrypted storage<br/>Versioning enabled]
+        B4[🗑️ Retention Policy<br/>7-day automatic cleanup]
+        B5[♻️ Restore Script<br/>One-command recovery]
+        
+        R4 --> B1
+        B1 --> B2
+        B2 --> B3
+        B3 --> B4
+        B4 --> B5
+    end
+    
+    subgraph "Requirement 5: Off-Host Logging"
+        R5[🎯 Requirement:<br/>Centralized logs]
+        
+        L1[📊 CloudWatch Agent<br/>Installed on all instances]
+        L2[📝 Log Groups:<br/>- System logs<br/>- Docker logs<br/>- User-data logs<br/>- Backup logs]
+        L3[🔍 Log Queries<br/>Search and filter<br/>Real-time tailing]
+        L4[📅 Retention<br/>7-day retention policy<br/>Cost-optimized]
+        L5[🚨 Log-based Alarms<br/>Error detection<br/>Alerting]
+        
+        R5 --> L1
+        L1 --> L2
+        L2 --> L3
+        L3 --> L4
+        L4 --> L5
+    end
+    
+    subgraph "Requirement 6: Cloud Deployment"
+        R6[🎯 Requirement:<br/>Deploy on AWS]
+        
+        AWS1[☁️ Amazon Web Services<br/>us-east-1 region]
+        AWS2[🌍 Multi-AZ Setup<br/>2 Availability Zones<br/>High availability]
+        AWS3[🔧 Native Services:<br/>EC2, ALB, EFS, S3<br/>CloudWatch, ECR, SSM]
+        AWS4[🏗️ Infrastructure as Code<br/>100% Terraform managed<br/>Reproducible]
+        
+        R6 --> AWS1
+        AWS1 --> AWS2
+        AWS2 --> AWS3
+        AWS3 --> AWS4
+    end
+    
+    subgraph "Requirement 7: Historical Metrics"
+        R7[🎯 Requirement:<br/>Performance metrics]
+        
+        M1[📈 CloudWatch Dashboard<br/>Real-time visualization]
+        M2[📊 Metrics Collected:<br/>- ALB response time<br/>- Request count<br/>- Error rates<br/>- CPU utilization<br/>- Network I/O]
+        M3[🔍 Bottleneck Detection:<br/>- High response time<br/>- CPU spikes<br/>- Unhealthy targets<br/>- Traffic patterns]
+        M4[🚨 Automated Alerts<br/>Threshold-based alarms<br/>Auto-scaling triggers]
+        M5[📉 Historical Data<br/>15-month retention<br/>Trend analysis]
+        
+        R7 --> M1
+        M1 --> M2
+        M2 --> M3
+        M3 --> M4
+        M4 --> M5
+    end
+    
+    %% Styling
+    classDef requirement fill:#ffeb3b,stroke:#f57f17,stroke-width:3px
+    classDef implementation fill:#81c784,stroke:#2e7d32,stroke-width:2px
+    
+    class R1,R2,R3,R4,R5,R6,R7 requirement
+    class T1,T2,T3,T4,T5,T6,A1,A2,A3,A4,CD1,CD2,CD3,CD4,CD5,B1,B2,B3,B4,B5,L1,L2,L3,L4,L5,AWS1,AWS2,AWS3,AWS4,M1,M2,M3,M4,M5 implementation

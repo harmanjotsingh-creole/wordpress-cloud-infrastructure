@@ -1,0 +1,52 @@
+---
+- name: Install EFS utilities
+  package:
+    name:
+      - amazon-efs-utils
+      - nfs-utils
+    state: present
+
+- name: Create EFS mount point directory
+  file:
+    path: /mnt/efs/database
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Mount EFS file system
+  mount:
+    path: /mnt/efs/database
+    src: "{{ efs_file_system_id }}:/"
+    fstype: efs
+    opts: "tls,iam,_netdev"
+    state: mounted
+
+- name: Ensure EFS mount persists across reboots
+  lineinfile:
+    path: /etc/fstab
+    line: "{{ efs_file_system_id }}.efs.{{ aws_region | default('us-east-1') }}.amazonaws.com:/ /mnt/efs/database efs defaults,tls,iam,_netdev 0 0"
+    state: present
+    regexp: "^{{ efs_file_system_id }}"
+    insertafter: EOF
+
+- name: Verify EFS mount
+  stat:
+    path: /mnt/efs/database
+  register: efs_mount
+
+- name: Create database directory on EFS if not exists
+  file:
+    path: /mnt/efs/database
+    state: directory
+    mode: '0755'
+  when: efs_mount.stat.exists
+
+- name: Ensure proper permissions for database directory
+  file:
+    path: /mnt/efs/database
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  when: efs_mount.stat.exists

@@ -1,0 +1,79 @@
+---
+- name: Configure AWS CLI credentials (via IAM role)
+  shell: |
+    aws configure set region {{ aws_region | default('us-east-1') }}
+  become: no
+
+- name: Get ECR login token
+  shell: |
+    aws ecr get-login-password --region {{ aws_region | default('us-east-1') }} | \
+    docker login --username AWS --password-stdin {{ ecr_registry | default('') }}
+  become: no
+  register: ecr_login
+  changed_when: false
+  failed_when: false
+
+- name: Pull Docker image from ECR
+  docker_image:
+    name: "{{ docker_image_uri | default('') }}"
+    source: pull
+  become: yes
+
+- name: Stop existing container if running
+  docker_container:
+    name: wordpress-demo-api
+    state: absent
+  become: yes
+  ignore_errors: yes
+
+- name: Create Docker container
+  docker_container:
+    name: wordpress-demo-api
+    image: "{{ docker_image_uri | default('') }}"
+    state: started
+    restart_policy: always
+    log_driver: awslogs
+    log_options:
+      awslogs-region: "{{ aws_region | default('us-east-1') }}"
+      awslogs-group: "/aws/ec2/wordpress-demo-api/docker"
+      awslogs-stream-prefix: "wordpress-demo-api"
+    env:
+      PORT: "3000"
+    volumes:
+      - /mnt/efs/database:/var/www/html/wp-content/database
+      - /mnt/efs/uploads:/var/www/html/wp-content/uploads
+    ports:
+      - "3000:3000"
+
+- name: Check if database exists
+  stat:
+    path: /mnt/efs/database/.ht.sqlite
+  register: db_exists
+
+- name: Deploy Backup and Restore Scripts
+  copy:
+    src: "../../../scripts/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    mode: '0755'
+  become: yes
+  loop:
+    - backup-efs.sh
+    - restore.sh
+
+- name: Setup Daily Backup Cron Job
+  cron:
+    name: "Daily EFS Backup to S3"
+    minute: "0"
+    hour: "2"
+    job: "/usr/local/bin/backup-efs.sh --efs-mount-point /mnt/efs"
+  become: yes
+  when: "'writer' in group_names or inventory_hostname == 'localhost'"
+
+- name: Verify Application Health (Local)
+  uri:
+    url: "http://localhost:3000/"
+    return_content: yes
+  register: health_check
+  until: health_check.status == 200
+  retries: 10
+  delay: 5

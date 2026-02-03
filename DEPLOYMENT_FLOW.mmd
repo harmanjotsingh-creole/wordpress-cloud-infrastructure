@@ -1,0 +1,113 @@
+%% CI/CD Deployment Flow
+%% End-to-end automated deployment process
+
+sequenceDiagram
+    participant Dev as 👨‍💻 Developer
+    participant GH as 📦 GitHub
+    participant GHA as ⚙️ GitHub Actions
+    participant AWS as ☁️ AWS
+    participant S3 as 🗄️ S3
+    participant ECR as 📦 ECR
+    participant TF as 🏗️ Terraform
+    participant EC2 as 🖥️ EC2 Instances
+    participant ALB as ⚖️ Load Balancer
+    participant CW as 📊 CloudWatch
+    
+    Dev->>GH: 1. git push origin main
+    Note over Dev,GH: Code changes committed
+    
+    GH->>GHA: 2. Trigger workflow
+    Note over GHA: GitHub Actions starts
+    
+    rect rgb(240, 248, 255)
+    Note over GHA,S3: Phase 1: Bootstrap (Idempotent)
+    GHA->>AWS: 3. Get AWS Account ID
+    GHA->>S3: 4. Create/Verify state bucket
+    GHA->>S3: 5. Create/Verify Ansible bucket
+    GHA->>S3: 6. Create/Verify backup bucket
+    GHA->>S3: 7. Upload Ansible playbooks
+    Note over S3: Buckets ready for use
+    end
+    
+    rect rgb(255, 250, 240)
+    Note over GHA,ECR: Phase 2: Build & Push
+    GHA->>GHA: 8. Build Docker image (multi-stage)
+    GHA->>ECR: 9. Create ECR repo (if needed)
+    GHA->>ECR: 10. Login to ECR
+    GHA->>ECR: 11. Push image with SHA tag
+    GHA->>ECR: 12. Push image with latest tag
+    Note over ECR: Docker image ready
+    end
+    
+    rect rgb(240, 255, 240)
+    Note over GHA,TF: Phase 3: Infrastructure
+    GHA->>TF: 13. terraform init (S3 backend)
+    GHA->>TF: 14. terraform validate
+    TF->>AWS: 15. Check existing resources
+    TF->>AWS: 16. Pre-deployment backup
+    GHA->>TF: 17. terraform plan
+    GHA->>TF: 18. terraform apply
+    
+    TF->>AWS: 19. Create/Update VPC & Subnets
+    TF->>AWS: 20. Create/Update Security Groups
+    TF->>AWS: 21. Create/Update EFS
+    TF->>AWS: 22. Create/Update ALB & Target Groups
+    TF->>AWS: 23. Create/Update Launch Templates
+    TF->>AWS: 24. Create/Update Auto Scaling Groups
+    TF->>AWS: 25. Create/Update CloudWatch resources
+    Note over AWS: Infrastructure provisioned
+    end
+    
+    rect rgb(255, 240, 245)
+    Note over EC2,ALB: Phase 4: Configuration (Ansible)
+    EC2->>EC2: 26. User-data script starts
+    EC2->>S3: 27. Download Ansible playbooks
+    EC2->>EC2: 28. Install Docker (Ansible)
+    EC2->>EC2: 29. Setup CloudWatch Agent (Ansible)
+    EC2->>EC2: 30. Mount EFS (Ansible)
+    EC2->>ECR: 31. Pull Docker image
+    EC2->>EC2: 32. Start container (Docker)
+    EC2->>EC2: 33. Initialize database (if needed)
+    EC2->>EC2: 34. Setup backup cron (writer only)
+    Note over EC2: Instances configured
+    end
+    
+    rect rgb(255, 255, 240)
+    Note over EC2,CW: Phase 5: Monitoring Setup
+    EC2->>CW: 35. Start sending logs
+    EC2->>CW: 36. Start sending metrics
+    ALB->>CW: 37. Send ALB metrics
+    CW->>CW: 38. Configure alarms
+    CW->>CW: 39. Update dashboard
+    Note over CW: Monitoring active
+    end
+    
+    rect rgb(245, 245, 255)
+    Note over GHA,ALB: Phase 6: Health Validation
+    GHA->>GHA: 40. Wait 5 minutes (initialization)
+    GHA->>ALB: 41. Check target group health
+    GHA->>ALB: 42. Test /api/tags endpoint
+    ALB->>EC2: 43. Forward health check
+    EC2->>ALB: 44. Return 200 OK
+    ALB->>GHA: 45. Health check passed
+    GHA->>GHA: 46. Deployment successful ✅
+    Note over GHA: Pipeline complete
+    end
+    
+    GHA->>Dev: 47. Notify success (GitHub UI)
+    Note over Dev: Deployment complete!
+    
+    alt Health Check Failed
+        ALB->>GHA: Health check failed ❌
+        GHA->>GHA: Log failure details
+        GHA->>CW: Check CloudWatch logs
+        GHA->>Dev: Notify failure
+        Note over Dev: Review logs and retry
+    end
+    
+    alt Performance Regression Detected
+        CW->>CW: Monitor response time
+        CW->>CW: Compare with baseline
+        CW->>GHA: Trigger alarm
+        Note over CW: Alert on performance issues
+    end

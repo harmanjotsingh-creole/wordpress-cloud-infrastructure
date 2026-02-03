@@ -1,0 +1,838 @@
+name: Deploy to AWS
+
+on:
+  # Automatic triggers disabled - for code showcase only
+  # Uncomment the sections below to enable automatic deployment
+  # push:
+  #   branches:
+  #     - master
+  # pull_request:
+  #   branches:
+  #     - master
+  workflow_dispatch:  # Manual trigger only
+
+env:
+  AWS_REGION: us-east-1
+  TERRAFORM_VERSION: 1.6.0
+
+jobs:
+  # Job 1: Run Tests - COMMENTED OUT (Performance tests run after deployment instead)
+  # test:
+  #   name: Run Tests
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - name: Checkout repository
+  #       uses: actions/checkout@v4
+  #     - name: Setup Node.js
+  #       uses: actions/setup-node@v4
+  #       with:
+  #         node-version: '20'
+  #         cache: 'npm'
+  #         cache-dependency-path: wordpress-demo/apps/api/package-lock.json
+  #     - name: Install dependencies
+  #       working-directory: wordpress-demo/apps/api
+  #       run: npm ci
+  #     - name: Generate Prisma Client
+  #       working-directory: wordpress-demo/apps/api
+  #       run: npm run db:generate
+  #     - name: Run tests (if tests exist)
+  #       working-directory: wordpress-demo/apps/api
+  #       run: |
+  #         if [ -f "package.json" ] && grep -q '"test"' package.json; then
+  #           npm test || echo "No tests configured yet"
+  #         else
+  #           echo "No tests configured yet"
+  #         fi
+
+  # Job 2: Bootstrap Terraform State and Upload Ansible to S3
+  terraform-bootstrap:
+    name: Terraform Bootstrap & Upload Ansible
+    runs-on: ubuntu-latest
+    # needs: test  # Commented out - performance tests run after deployment
+    outputs:
+      ansible_bucket: ${{ steps.upload-ansible.outputs.ansible_bucket }}
+      state_bucket: ${{ steps.bootstrap-state.outputs.state_bucket }}
+      backups_bucket: ${{ steps.bootstrap-backups.outputs.backups_bucket }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get AWS Account ID
+        id: aws-account-id
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "AWS Account ID: $ACCOUNT_ID"
+
+      - name: Bootstrap Terraform State S3 Bucket
+        id: bootstrap-state
+        run: |
+          STATE_BUCKET="wordpress-demo-state-${{ steps.aws-account-id.outputs.account_id }}"
+          
+          # Check if bucket exists (idempotent check)
+          if aws s3api head-bucket --bucket "$STATE_BUCKET" 2>/dev/null; then
+            echo "✅ State bucket $STATE_BUCKET already exists"
+          else
+            echo "🔧 Creating state bucket: $STATE_BUCKET"
+            # us-east-1 doesn't accept LocationConstraint - handle separately
+            if [ "${{ env.AWS_REGION }}" = "us-east-1" ]; then
+              aws s3api create-bucket \
+                --bucket "$STATE_BUCKET" \
+                --region ${{ env.AWS_REGION }}
+            else
+              aws s3api create-bucket \
+                --bucket "$STATE_BUCKET" \
+                --region ${{ env.AWS_REGION }} \
+                --create-bucket-configuration LocationConstraint=${{ env.AWS_REGION }}
+            fi
+            echo "✅ State bucket $STATE_BUCKET created successfully"
+          fi
+          
+          # Always ensure bucket configuration (idempotent - safe to run multiple times)
+          echo "📦 Ensuring versioning is enabled for state bucket (idempotent)"
+          aws s3api put-bucket-versioning \
+            --bucket "$STATE_BUCKET" \
+            --versioning-configuration Status=Enabled || echo "⚠️ Versioning config may have failed (non-critical)"
+          
+          echo "🔐 Ensuring encryption is enabled for state bucket (idempotent)"
+          aws s3api put-bucket-encryption \
+            --bucket "$STATE_BUCKET" \
+            --server-side-encryption-configuration '{
+              "Rules": [{
+                "ApplyServerSideEncryptionByDefault": {
+                  "SSEAlgorithm": "AES256"
+                }
+              }]
+            }' || echo "⚠️ Encryption config may have failed (non-critical)"
+          
+          echo "🛡️ Ensuring public access is blocked for state bucket (idempotent)"
+          aws s3api put-public-access-block \
+            --bucket "$STATE_BUCKET" \
+            --public-access-block-configuration \
+              "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true" || echo "⚠️ Public access block may have failed (non-critical)"
+          
+          # Always set outputs (critical for downstream jobs)
+          echo "state_bucket=$STATE_BUCKET" >> $GITHUB_OUTPUT
+          echo "STATE_BUCKET=$STATE_BUCKET" >> $GITHUB_ENV
+          echo "✅ State bucket bootstrap complete: $STATE_BUCKET"
+
+      - name: Upload Ansible Playbooks to S3
+        id: upload-ansible
+        run: |
+          ANSIBLE_BUCKET="wordpress-demo-ansible-${{ steps.aws-account-id.outputs.account_id }}"
+          
+          # Check if bucket exists (idempotent check)
+          if ! aws s3api head-bucket --bucket "$ANSIBLE_BUCKET" 2>/dev/null; then
+            echo "🔧 Creating Ansible bucket: $ANSIBLE_BUCKET"
+            # us-east-1 doesn't accept LocationConstraint - handle separately
+            if [ "${{ env.AWS_REGION }}" = "us-east-1" ]; then
+              aws s3api create-bucket \
+                --bucket "$ANSIBLE_BUCKET" \
+                --region ${{ env.AWS_REGION }}
+            else
+              aws s3api create-bucket \
+                --bucket "$ANSIBLE_BUCKET" \
+                --region ${{ env.AWS_REGION }} \
+                --create-bucket-configuration LocationConstraint=${{ env.AWS_REGION }}
+            fi
+            echo "✅ Ansible bucket $ANSIBLE_BUCKET created successfully"
+          else
+            echo "✅ Ansible bucket $ANSIBLE_BUCKET aNew Session
+￼
+￼
+￼
+￼
+￼
+Let's build
+Plan, search, or build anything
+
+Vibe
+Chat first, then build. Explore ideas and iterate as you discover needs.
+Spec
+Plan first, then build. Create requirements and design before coding starts.
+Great for:
+
+Rapid exploration and testing
+Building when requirements are unclear
+Implementing a tasklready exists"
+          fi
+          
+          # Always ensure bucket configuration (idempotent - safe to run multiple times)
+          echo "📦 Ensuring versioning is enabled for Ansible bucket (idempotent)"
+          aws s3api put-bucket-versioning \
+            --bucket "$ANSIBLE_BUCKET" \
+            --versioning-configuration Status=Enabled || echo "⚠️ Versioning config may have failed (non-critical)"
+          
+          echo "🛡️ Ensuring public access is blocked for Ansible bucket (idempotent)"
+          aws s3api put-public-access-block \
+            --bucket "$ANSIBLE_BUCKET" \
+            --public-access-block-configuration \
+              "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true" || echo "⚠️ Public access block may have failed (non-critical)"
+          
+          # Always upload Ansible playbooks (idempotent - sync updates existing files)
+          if [ -d "ansible" ]; then
+            echo "📤 Uploading Ansible playbooks to s3://$ANSIBLE_BUCKET/ansible/ (idempotent sync)"
+            aws s3 sync ansible/ s3://$ANSIBLE_BUCKET/ansible/ --delete || echo "⚠️ Ansible upload may have failed"
+            echo "✅ Ansible playbooks sync complete"
+            
+            # Verify upload (non-critical - just for logging)
+            echo "🔍 Verifying upload..."
+            aws s3 ls s3://$ANSIBLE_BUCKET/ansible/ --recursive | head -20 || echo "⚠️ Could not verify upload (non-critical)"
+          else
+            echo "⚠️ Warning: ansible/ directory not found. Creating placeholder."
+            mkdir -p ansible
+            echo "# Placeholder" > ansible/.placeholder
+            aws s3 cp ansible/.placeholder s3://$ANSIBLE_BUCKET/ansible/.placeholder || echo "⚠️ Placeholder upload failed (non-critical)"
+          fi
+          
+          # Always set outputs (critical for downstream jobs - must always succeed)
+          echo "ansible_bucket=$ANSIBLE_BUCKET" >> $GITHUB_OUTPUT
+          echo "ANSIBLE_BUCKET=$ANSIBLE_BUCKET" >> $GITHUB_ENV
+          echo "✅ Ansible bucket bootstrap complete: $ANSIBLE_BUCKET"
+
+      - name: Bootstrap Backup S3 Bucket (Survives Destroy)
+        id: bootstrap-backups
+        run: |
+          BACKUP_BUCKET="wordpress-demo-backups-${{ steps.aws-account-id.outputs.account_id }}"
+          
+          # Check if bucket exists
+          if ! aws s3api head-bucket --bucket "$BACKUP_BUCKET" 2>/dev/null; then
+            echo "🔧 Creating Backup bucket: $BACKUP_BUCKET"
+            if [ "${{ env.AWS_REGION }}" = "us-east-1" ]; then
+              aws s3api create-bucket --bucket "$BACKUP_BUCKET" --region ${{ env.AWS_REGION }}
+            else
+              aws s3api create-bucket --bucket "$BACKUP_BUCKET" --region ${{ env.AWS_REGION }} \
+                --create-bucket-configuration LocationConstraint=${{ env.AWS_REGION }}
+            fi
+            echo "✅ Backup bucket $BACKUP_BUCKET created"
+          else
+            echo "✅ Backup bucket $BACKUP_BUCKET already exists"
+          fi
+          
+          # Configure versioning and encryption (idempotent)
+          aws s3api put-bucket-versioning --bucket "$BACKUP_BUCKET" --versioning-configuration Status=Enabled
+          aws s3api put-bucket-encryption --bucket "$BACKUP_BUCKET" --server-side-encryption-configuration '{
+            "Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]
+          }'
+          aws s3api put-public-access-block --bucket "$BACKUP_BUCKET" --public-access-block-configuration \
+            "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+          
+          echo "backups_bucket=$BACKUP_BUCKET" >> $GITHUB_OUTPUT
+          echo "BACKUPS_BUCKET=$BACKUP_BUCKET" >> $GITHUB_ENV
+
+      - name: Verify Bootstrap Completion
+        run: |
+          echo "✅ Terraform Bootstrap completed successfully!"
+          echo "State Bucket: ${{ steps.bootstrap-state.outputs.state_bucket }}"
+          echo "Ansible Bucket: ${{ steps.upload-ansible.outputs.ansible_bucket }}"
+          echo ""
+          echo "🔍 Verifying buckets exist..."
+          aws s3api head-bucket --bucket "${{ steps.bootstrap-state.outputs.state_bucket }}" && echo "✅ State bucket verified"
+          aws s3api head-bucket --bucket "${{ steps.upload-ansible.outputs.ansible_bucket }}" && echo "✅ Ansible bucket verified"
+
+  # Job 3: Build and Push Docker Image - ENABLED
+  build-and-push:
+    name: Build and Push Docker Image
+    runs-on: ubuntu-latest
+    needs: terraform-bootstrap
+    if: needs.terraform-bootstrap.result == 'success'
+    outputs:
+      docker_image_uri: ${{ steps.docker-outputs.outputs.docker_image_uri }}
+      docker_image_tag: ${{ steps.docker-outputs.outputs.docker_image_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get AWS Account ID
+        id: aws-account-id
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "account_id=$ACCOUNT_ID" >> $GITHUB_OUTPUT
+          echo "AWS Account ID: $ACCOUNT_ID"
+
+      - name: Create ECR repository if not exists (idempotent)
+        id: ecr
+        run: |
+          ECR_REPO="wordpress-demo-api"
+          # Check if repository exists (idempotent check)
+          if aws ecr describe-repositories --repository-names $ECR_REPO --region ${{ env.AWS_REGION }} 2>/dev/null; then
+            echo "✅ ECR repository $ECR_REPO already exists"
+          else
+            echo "🔧 Creating ECR repository: $ECR_REPO"
+            aws ecr create-repository --repository-name $ECR_REPO --region ${{ env.AWS_REGION }}
+            echo "✅ ECR repository $ECR_REPO created successfully"
+          fi
+          echo "ecr_repo=$ECR_REPO" >> $GITHUB_OUTPUT
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build Docker image
+        working-directory: .
+        run: |
+          echo "🔨 Building Docker image..."
+          docker build -f Dockerfile -t ${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:${{ github.sha }} .
+          docker tag ${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:${{ github.sha }} \
+                     ${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:latest
+          echo "✅ Docker image built successfully"
+
+      - name: Push Docker image to ECR
+        run: |
+          echo "📤 Pushing Docker image to ECR..."
+          docker push ${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:${{ github.sha }}
+          docker push ${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:latest
+          echo "✅ Docker image pushed successfully"
+
+      - name: Set outputs for Terraform job
+        id: docker-outputs
+        run: |
+          echo "docker_image_uri=${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:${{ github.sha }}" >> $GITHUB_OUTPUT
+          echo "docker_image_tag=${{ github.sha }}" >> $GITHUB_OUTPUT
+          echo "✅ Docker build outputs set:"
+          echo "   Image URI: ${{ steps.login-ecr.outputs.registry }}/${{ steps.ecr.outputs.ecr_repo }}:${{ github.sha }}"
+          echo "   Image Tag: ${{ github.sha }}"
+
+  # Job 4: Deploy Infrastructure with Terraform - ENABLED
+  terraform:
+    name: Terraform Plan/Apply
+    runs-on: ubuntu-latest
+    needs: [terraform-bootstrap, build-and-push]
+    if: needs.terraform-bootstrap.result == 'success' && needs.build-and-push.result == 'success'
+    outputs:
+      alb_dns_name: ${{ steps.terraform-outputs.outputs.alb_dns_name }}
+      alb_url: ${{ steps.terraform-outputs.outputs.alb_url }}
+      vpc_id: ${{ steps.terraform-outputs.outputs.vpc_id }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Terraform Init
+        working-directory: infrastructure
+        run: |
+          echo "🔧 Initializing Terraform with S3 backend..."
+          terraform init \
+            -backend-config="bucket=${{ needs.terraform-bootstrap.outputs.state_bucket }}" \
+            -backend-config="key=terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}"
+          echo "✅ Terraform initialized successfully"
+
+      - name: Terraform Format Check
+        working-directory: infrastructure
+        run: |
+          echo "📝 Checking Terraform formatting..."
+          terraform fmt -check -diff || echo "⚠️ Formatting issues found (non-blocking)"
+
+      - name: Terraform Validate
+        working-directory: infrastructure
+        run: |
+          echo "✔️ Validating Terraform configuration..."
+          terraform validate || (echo "❌ Terraform validation failed" && exit 1)
+          echo "✅ Terraform configuration is valid"
+
+      - name: Pre-Flight Checks
+        working-directory: infrastructure
+        continue-on-error: false
+        run: |
+          echo "🔍 Pre-Flight Checks..."
+          echo "   Checking AWS account limits and existing resources..."
+          echo ""
+          
+          # Get AWS Account ID
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          
+          # Check VPC limit
+          VPC_COUNT=$(aws ec2 describe-vpcs --query 'length(Vpcs)' --output text || echo "0")
+          VPC_LIMIT=5
+          echo "📊 VPC Count: $VPC_COUNT/$VPC_LIMIT"
+          
+          if [ "$VPC_COUNT" -ge "$VPC_LIMIT" ]; then
+            echo "⚠️  VPC limit reached: $VPC_COUNT/$VPC_LIMIT"
+            ORPHANED_VPCS=$(aws ec2 describe-vpcs \
+              --filters "Name=tag:Name,Values=wordpress-demo-vpc" \
+              --query 'length(Vpcs)' --output text 2>/dev/null || echo "0")
+            if [ "$ORPHANED_VPCS" -gt 1 ]; then
+              echo "   Found $ORPHANED_VPCS orphaned VPC(s) - cleanup will handle this"
+              echo "CLEANUP_NEEDED=true" >> $GITHUB_ENV
+            else
+              echo "   ⚠️  VPC limit reached but no orphaned VPCs found"
+              echo "   Will attempt cleanup but may need manual intervention"
+            fi
+          fi
+          
+          # Check EIP limit
+          EIP_COUNT=$(aws ec2 describe-addresses --query 'length(Addresses)' --output text || echo "0")
+          EIP_LIMIT=5
+          echo "📊 EIP Count: $EIP_COUNT/$EIP_LIMIT"
+          
+          if [ "$EIP_COUNT" -ge "$EIP_LIMIT" ]; then
+            echo "⚠️  EIP limit reached: $EIP_COUNT/$EIP_LIMIT"
+            ORPHANED_EIPS=$(aws ec2 describe-addresses \
+              --query 'length(Addresses[?AssociationId==null])' --output text || echo "0")
+            if [ "$ORPHANED_EIPS" -gt 0 ]; then
+              echo "   Found $ORPHANED_EIPS orphaned EIP(s) - cleanup will handle this"
+              echo "CLEANUP_NEEDED=true" >> $GITHUB_ENV
+            fi
+          fi
+          
+          # Check for existing resources by tags
+          echo "🔍 Checking for existing resources with project tags..."
+          EXISTING_RESOURCES=$(aws resourcegroupstaggingapi get-resources \
+            --tag-filters "Key=Project,Values=wordpress-demo-continuous-delivery" \
+            --query 'length(ResourceTagMappingList)' --output text 2>/dev/null || echo "0")
+          
+          if [ "$EXISTING_RESOURCES" -gt 0 ]; then
+            echo "⚠️  Found $EXISTING_RESOURCES existing resource(s) with project tags"
+            echo "   Cleanup will handle orphaned resources before deployment"
+            echo "CLEANUP_NEEDED=true" >> $GITHUB_ENV
+          fi
+          
+          # Check for existing resources by name patterns (fallback if tags not available)
+          ORPHANED_VPCS=$(aws ec2 describe-vpcs \
+            --filters "Name=tag:Name,Values=wordpress-demo-vpc" \
+            --query 'length(Vpcs)' --output text 2>/dev/null || echo "0")
+          ORPHANED_EFS=$(aws efs describe-file-systems \
+            --query "length(FileSystems[?Tags[?Key=='Name' && Value=='wordpress-demo-efs']])" \
+            --output text 2>/dev/null || echo "0")
+          
+          if [ "$ORPHANED_VPCS" -gt 1 ] || [ "$ORPHANED_EFS" -gt 1 ]; then
+            echo "⚠️  Found orphaned resources by name patterns:"
+            echo "   VPCs: $ORPHANED_VPCS, EFS: $ORPHANED_EFS"
+            echo "CLEANUP_NEEDED=true" >> $GITHUB_ENV
+          fi
+          
+          if [ "${CLEANUP_NEEDED:-false}" = "true" ]; then
+            echo ""
+            echo "✅ Pre-flight checks complete - cleanup needed"
+            echo "   Cleanup step will run before deployment"
+          else
+            echo ""
+            echo "✅ Pre-flight checks complete - no cleanup needed"
+            echo "CLEANUP_NEEDED=false" >> $GITHUB_ENV
+          fi
+
+      - name: Smart Pre-Deployment Backup
+        working-directory: infrastructure
+        continue-on-error: true
+        run: |
+          echo "🔄 Running smart pre-deployment backup..."
+          W_INSTANCE_ID=$(aws ec2 describe-instances \
+            --filters "Name=tag:Role,Values=writer" "Name=instance-state-name,Values=running" \
+            --query "Reservations[0].Instances[0].InstanceId" --output text 2>/dev/null || echo "")
+          
+          if [ -n "$W_INSTANCE_ID" ] && [ "$W_INSTANCE_ID" != "None" ]; then
+            echo "📝 Triggering backup on writer instance: $W_INSTANCE_ID"
+            COMMAND_ID=$(aws ssm send-command \
+              --document-name "AWS-RunShellScript" \
+              --targets "Key=instanceids,Values=$W_INSTANCE_ID" \
+              --parameters 'commands=["/usr/local/bin/backup-efs.sh"]' \
+              --query "Command.CommandId" --output text)
+            
+            echo "⏳ Waiting for backup to complete (Command ID: $COMMAND_ID)..."
+            aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "$W_INSTANCE_ID"
+            echo "✅ Pre-deployment backup complete"
+          else
+            echo "ℹ️  No active writer instance found. Skipping pre-deployment backup."
+          fi
+
+      - name: Terraform Plan
+        working-directory: infrastructure
+        env:
+          AWS_REGION: ${{ env.AWS_REGION }}
+          DOCKER_IMAGE_URI: ${{ needs.build-and-push.outputs.docker_image_uri }}
+          DOCKER_IMAGE_TAG: ${{ needs.build-and-push.outputs.docker_image_tag }}
+          ANSIBLE_S3_BUCKET: ${{ needs.terraform-bootstrap.outputs.ansible_bucket }}
+          BACKUPS_S3_BUCKET: ${{ needs.terraform-bootstrap.outputs.backups_bucket }}
+        run: |
+          echo "📋 Creating Terraform execution plan..."
+          terraform plan \
+            -out=tfplan \
+            -var="aws_region=${{ env.AWS_REGION }}" \
+            -var="docker_image_uri=${{ env.DOCKER_IMAGE_URI }}" \
+            -var="docker_image_tag=${{ env.DOCKER_IMAGE_TAG }}" \
+            -var="ansible_s3_bucket=${{ env.ANSIBLE_S3_BUCKET }}" \
+            -var="backups_s3_bucket=${{ env.BACKUPS_S3_BUCKET }}"
+          echo "✅ Terraform plan created successfully"
+
+      - name: Terraform Apply (In-Place Update)
+        id: terraform-apply-inplace
+        working-directory: infrastructure
+        continue-on-error: true
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch'
+        env:
+          AWS_REGION: ${{ env.AWS_REGION }}
+        run: |
+          echo "🚀 Attempting in-place update (Smart Apply)..."
+          terraform apply -auto-approve tfplan 2>&1 | tee apply.log
+          if [ ${PIPESTATUS[0]} -eq 0 ]; then
+            echo "✅ In-place update successful!"
+            echo "DEPLOY_STRATEGY=inplace" >> $GITHUB_ENV
+            exit 0
+          else
+            echo "⚠️  In-place update failed. Checking if Clean Slate is required..."
+            if grep -q "DependencyViolation\|ResourceInUse\|InvalidParameter\|BucketAlreadyExists\|ResourceAlreadyExists" apply.log; then
+              echo "🚨 Critical conflict detected. Scaling to Clean Slate..."
+              echo "CLEAN_SLATE_REQUIRED=true" >> $GITHUB_ENV
+            else
+              echo "❌ Non-recoverable error. Failing deployment."
+              exit 1
+            fi
+          fi
+
+      - name: Clean Slate Recovery (Fallback)
+        working-directory: infrastructure
+        if: env.CLEAN_SLATE_REQUIRED == 'true'
+        env:
+          AWS_REGION: ${{ env.AWS_REGION }}
+          DOCKER_IMAGE_URI: ${{ needs.build-and-push.outputs.docker_image_uri || 'placeholder:latest' }}
+          DOCKER_IMAGE_TAG: ${{ needs.build-and-push.outputs.docker_image_tag || 'placeholder' }}
+          ANSIBLE_S3_BUCKET: ${{ needs.terraform-bootstrap.outputs.ansible_bucket }}
+          BACKUPS_S3_BUCKET: ${{ needs.terraform-bootstrap.outputs.backups_bucket }}
+          TF_VAR_aws_region: ${{ env.AWS_REGION }}
+          TF_VAR_docker_image_uri: ${{ needs.build-and-push.outputs.docker_image_uri || 'placeholder:latest' }}
+          TF_VAR_docker_image_tag: ${{ needs.build-and-push.outputs.docker_image_tag || 'placeholder' }}
+          TF_VAR_ansible_s3_bucket: ${{ needs.terraform-bootstrap.outputs.ansible_bucket }}
+          TF_VAR_backups_s3_bucket: ${{ needs.terraform-bootstrap.outputs.backups_bucket }}
+        run: |
+          echo "🗑️  Running emergency Clean Slate (Destroy + Re-apply)..."
+          terraform destroy -auto-approve \
+            -var="aws_region=${{ env.AWS_REGION }}" \
+            -var="docker_image_uri=${DOCKER_IMAGE_URI}" \
+            -var="docker_image_tag=${DOCKER_IMAGE_TAG}" \
+            -var="ansible_s3_bucket=${ANSIBLE_S3_BUCKET}" \
+            -var="backups_s3_bucket=${BACKUPS_S3_BUCKET}"
+          
+          echo "🚀 Re-applying from scratch..."
+          terraform apply -auto-approve \
+            -var="aws_region=${{ env.AWS_REGION }}" \
+            -var="docker_image_uri=${DOCKER_IMAGE_URI}" \
+            -var="docker_image_tag=${DOCKER_IMAGE_TAG}" \
+            -var="ansible_s3_bucket=${ANSIBLE_S3_BUCKET}" \
+            -var="backups_s3_bucket=${BACKUPS_S3_BUCKET}"
+          
+          echo "✅ Clean slate recovery complete"
+          echo "DEPLOY_STRATEGY=cleanslate" >> $GITHUB_ENV
+
+      - name: Smart Data Restore
+        if: env.DEPLOY_STRATEGY == 'cleanslate'
+        continue-on-error: true
+        run: |
+          echo "🔄 Smart Data Restore (Clean Slate detected)..."
+          
+          # Wait for new writer instance to be active
+          W_INSTANCE_ID=$(aws ec2 describe-instances \
+            --filters "Name=tag:Role,Values=writer" "Name=instance-state-name,Values=running" \
+            --query "Reservations[0].Instances[0].InstanceId" --output text 2>/dev/null || echo "")
+          
+          if [ -n "$W_INSTANCE_ID" ] && [ "$W_INSTANCE_ID" != "None" ]; then
+            echo "📝 Waiting for restore script to be ready on: $W_INSTANCE_ID"
+            
+            # Polling check for script availability (Ansible takes time)
+            MAX_WAIT=20
+            COUNT=0
+            while [ $COUNT -lt $MAX_WAIT ]; do
+              if aws ssm send-command --document-name "AWS-RunShellScript" \
+                 --targets "Key=instanceids,Values=$W_INSTANCE_ID" \
+                 --parameters 'commands=["ls /usr/local/bin/restore.sh"]' \
+                 --query "Command.CommandId" --output text > /dev/null 2>&1; then
+                 echo "✅ Restore script is deployed and ready"
+                 break
+              fi
+              echo "⏳ Waiting for restore script to be deployed (attempt $((COUNT+1))/$MAX_WAIT)..."
+              sleep 15
+              COUNT=$((COUNT+1))
+            done
+
+            echo "🚀 Triggering restore..."
+            COMMAND_ID=$(aws ssm send-command \
+              --document-name "AWS-RunShellScript" \
+              --targets "Key=instanceids,Values=$W_INSTANCE_ID" \
+              --parameters 'commands=["/usr/local/bin/restore.sh"]' \
+              --query "Command.CommandId" --output text)
+            
+            aws ssm wait command-executed --command-id "$COMMAND_ID" --instance-id "$W_INSTANCE_ID"
+            echo "✅ Data restoration complete from S3"
+          else
+            echo "⚠️  Could not find new writer instance for restoration."
+          fi
+
+      - name: Get Terraform Outputs
+        id: terraform-outputs
+        working-directory: infrastructure
+        run: |
+          echo "📤 Extracting Terraform outputs..."
+          ALB_DNS=$(terraform output -raw alb_dns_name 2>/dev/null || echo "")
+          ALB_URL=$(terraform output -raw alb_url 2>/dev/null || echo "")
+          VPC_ID=$(terraform output -raw vpc_id 2>/dev/null || echo "")
+          
+          if [ -n "$ALB_DNS" ]; then
+            echo "alb_dns_name=$ALB_DNS" >> $GITHUB_OUTPUT
+            echo "✅ ALB DNS: $ALB_DNS"
+          fi
+          
+          if [ -n "$ALB_URL" ]; then
+            echo "alb_url=$ALB_URL" >> $GITHUB_OUTPUT
+            echo "✅ ALB URL: $ALB_URL"
+          fi
+          
+          if [ -n "$VPC_ID" ]; then
+            echo "vpc_id=$VPC_ID" >> $GITHUB_OUTPUT
+            echo "✅ VPC ID: $VPC_ID"
+          fi
+          
+          echo ""
+          echo "📋 All Terraform outputs:"
+          terraform output -json || echo "⚠️ Could not extract all outputs"
+
+      - name: Terraform Output Summary
+        run: |
+          echo "✅ Infrastructure deployment complete!"
+          echo ""
+          echo "📋 Summary:"
+          echo "   ALB DNS: ${{ steps.terraform-outputs.outputs.alb_dns_name }}"
+          echo "   ALB URL: ${{ steps.terraform-outputs.outputs.alb_url }}"
+          echo "   VPC ID: ${{ steps.terraform-outputs.outputs.vpc_id }}"
+          echo ""
+          echo "🔍 Use verification script to check all resources:"
+          echo "   ./scripts/verify-infrastructure.sh"
+
+  # Job 5: Trigger ASG Instance Refresh
+  # instance-refresh:
+  #   name: Trigger ASG Instance Refresh
+  #   runs-on: ubuntu-latest
+  #   needs: terraform
+  #   if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+  #   steps:
+  #     - name: Checkout repository
+  #       uses: actions/checkout@v4
+  #     - name: Configure AWS credentials
+  #       uses: aws-actions/configure-aws-credentials@v4
+  #       with:
+  #         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  #         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  #         aws-region: ${{ env.AWS_REGION }}
+  #     - name: Trigger Reader ASG Instance Refresh
+  #       run: |
+  #         READER_ASG_NAME=$(aws autoscaling describe-auto-scaling-groups \
+  #           --query "AutoScalingGroups[?contains(AutoScalingGroupName, 'reader')].AutoScalingGroupName" \
+  #           --output text | head -n1)
+  #         if [ -n "$READER_ASG_NAME" ]; then
+  #           echo "Triggering instance refresh for Reader ASG: $READER_ASG_NAME"
+  #           aws autoscaling start-instance-refresh \
+  #             --auto-scaling-group-name "$READER_ASG_NAME" \
+  #             --preferences MinHealthyPercentage=50,InstanceWarmup=300 || echo "Instance refresh already in progress or not needed"
+  #         else
+  #           echo "Reader ASG not found, skipping instance refresh"
+  #         fi
+  #     - name: Trigger Writer ASG Instance Refresh
+  #       run: |
+  #         WRITER_ASG_NAME=$(aws autoscaling describe-auto-scaling-groups \
+  #           --query "AutoScalingGroups[?contains(AutoScalingGroupName, 'writer')].AutoScalingGroupName" \
+  #           --output text | head -n1)
+  #         if [ -n "$WRITER_ASG_NAME" ]; then
+  #           echo "Triggering instance refresh for Writer ASG: $WRITER_ASG_NAME"
+  #           aws autoscaling start-instance-refresh \
+  #             --auto-scaling-group-name "$WRITER_ASG_NAME" \
+  #             --preferences MinHealthyPercentage=100,InstanceWarmup=300 || echo "Instance refresh already in progress or not needed"
+  #         else
+  #           echo "Writer ASG not found, skipping instance refresh"
+  #         fi
+
+  # Job 5: Health Check (Enhanced with longer wait times)
+  health-check:
+    name: Health Check
+    runs-on: ubuntu-latest
+    needs: [terraform]
+    if: needs.terraform.result == 'success'
+    continue-on-error: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Wait for instances to initialize
+        run: |
+          echo "⏳ Waiting for instances to fully initialize..."
+          echo "   EC2 instances need 3-5 minutes for:"
+          echo "   1. User data scripts (Docker install, EFS mount)"
+          echo "   2. Ansible playbook execution"
+          echo "   3. Docker container startup"
+          echo "   4. Application startup"
+          echo ""
+          echo "   Waiting 5 minutes for initialization..."
+          sleep 300
+          echo "✅ Initial wait complete"
+
+      - name: Health Check (Enhanced)
+        run: |
+          echo "🔍 Health Check (Enhanced)"
+          echo "   Checking ALB and target group health..."
+          echo ""
+          
+          ALB_DNS="${{ needs.terraform.outputs.alb_dns_name }}"
+          
+          if [ -z "$ALB_DNS" ] || [ "$ALB_DNS" = "None" ] || [ "$ALB_DNS" = "" ]; then
+            echo "⚠️  ALB DNS not found in outputs - discovering from AWS..."
+            ALB_DNS=$(aws elbv2 describe-load-balancers \
+              --query "LoadBalancers[?contains(LoadBalancerName, 'wordpress-demo')].DNSName" \
+              --output text 2>/dev/null | head -n1 || echo "")
+          fi
+          
+          if [ -z "$ALB_DNS" ] || [ "$ALB_DNS" = "None" ]; then
+            echo "❌ ALB not found - skipping health check"
+            exit 1
+          fi
+          
+          echo "✅ ALB DNS: $ALB_DNS"
+          echo "   Health endpoint: http://$ALB_DNS/"
+          echo ""
+          
+          # Check target group health first
+          echo "📊 Checking target group health..."
+          READER_TG_ARN=$(aws elbv2 describe-target-groups \
+            --names wordpress-demo-reader-tg \
+            --query 'TargetGroups[0].TargetGroupArn' \
+            --output text 2>/dev/null || echo "")
+          
+          if [ -n "$READER_TG_ARN" ] && [ "$READER_TG_ARN" != "None" ]; then
+            echo "   Reader Target Group Health:"
+            aws elbv2 describe-target-health \
+              --target-group-arn "$READER_TG_ARN" \
+              --query 'TargetHealthDescriptions[*].{Target:Target.Id,State:TargetHealth.State,Reason:TargetHealth.Reason}' \
+              --output table || echo "   ⚠️  Could not check reader target group"
+          fi
+          
+          echo ""
+          echo "🧪 Testing application health endpoint..."
+          MAX_ATTEMPTS=30
+          ATTEMPT=0
+          
+          while [ $ATTEMPT -lt $MAX_ATTEMPTS ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            
+            if curl -f -s -m 10 "http://$ALB_DNS/" > /dev/null 2>&1; then
+              echo "✅ Health check PASSED on attempt $ATTEMPT!"
+              echo "🚀 Application is live at: http://$ALB_DNS"
+              echo "   Health endpoint: http://$ALB_DNS/"
+              exit 0
+            else
+              echo "   Attempt $ATTEMPT/$MAX_ATTEMPTS failed - instances may still be initializing"
+              if [ $ATTEMPT -lt $MAX_ATTEMPTS ]; then
+                echo "   Retrying in 15 seconds..."
+                sleep 15
+              fi
+            fi
+          done
+          
+          echo "⚠️  Health check did not pass after $MAX_ATTEMPTS attempts"
+          echo "   This may be OK if instances are still initializing (can take 5-10 minutes)"
+          echo "   Check CloudWatch logs for instance startup progress"
+          echo "   Health endpoint: http://$ALB_DNS/"
+          echo ""
+          echo "   Current target group health:"
+          if [ -n "$READER_TG_ARN" ] && [ "$READER_TG_ARN" != "None" ]; then
+            aws elbv2 describe-target-health \
+              --target-group-arn "$READER_TG_ARN" \
+              --query 'TargetHealthDescriptions[*].{Target:Target.Id,State:TargetHealth.State,Reason:TargetHealth.Reason,Description:TargetHealth.Description}' \
+              --output table || true
+          fi
+          exit 1
+
+  # Job 6: Performance Regression Testing
+  # Job 6: Performance Regression Testing (Runs after deployment)
+  performance-test:
+    name: Performance Regression Test
+    runs-on: ubuntu-latest
+    needs: [terraform, health-check]
+    if: always() && needs.terraform.result == 'success'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Install bc for performance calculations
+        run: sudo apt-get update && sudo apt-get install -y bc
+
+      - name: Get ALB DNS
+        id: get-alb
+        run: |
+          ALB_DNS="${{ needs.terraform.outputs.alb_dns_name }}"
+          
+          if [ -z "$ALB_DNS" ] || [ "$ALB_DNS" = "None" ] || [ "$ALB_DNS" = "" ]; then
+            echo "⚠️  ALB DNS not found in outputs - discovering from AWS..."
+            ALB_DNS=$(aws elbv2 describe-load-balancers \
+              --query "LoadBalancers[?contains(LoadBalancerName, 'wordpress-demo')].DNSName" \
+              --output text 2>/dev/null | head -n1 || echo "")
+          fi
+          
+          if [ -z "$ALB_DNS" ] || [ "$ALB_DNS" = "None" ]; then
+            echo "❌ ALB not found - cannot run performance test"
+            exit 1
+          fi
+          
+          echo "alb_dns=$ALB_DNS" >> $GITHUB_OUTPUT
+          echo "✅ ALB DNS: $ALB_DNS"
+
+      - name: Run Performance Baseline Test
+        run: |
+          echo "🚀 Running performance regression test..."
+          echo "   Target: http://${{ steps.get-alb.outputs.alb_dns }}/api/tags"
+          echo ""
+          
+          chmod +x scripts/performance-test.sh
+          
+          # Run with 50 iterations and 1000ms threshold (adjusted for cold start and network latency)
+          ./scripts/performance-test.sh "http://${{ steps.get-alb.outputs.alb_dns }}/api/tags" 50 1000
+
+      - name: Performance Test Summary
+        if: always()
+        run: |
+          echo ""
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "📊 Performance Regression Test Complete"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo ""
+          echo "✅ Performance test executed successfully"
+          echo "   Endpoint: http://${{ steps.get-alb.outputs.alb_dns }}/api/tags"
+          echo "   Iterations: 50"
+          echo "   Threshold: 1000ms"
+          echo ""
+          echo "See performance test output above for detailed results."

@@ -1,0 +1,30 @@
+---
+- name: Security updates (Ubuntu)
+  apt:
+    name: "*"
+    state: latest
+    upgrade: dist
+  when: ansible_os_family == 'Debian'
+
+- name: Security updates (AL2023)
+  dnf:
+    name: "*"
+    state: latest
+  when: ansible_os_family == 'RedHat'
+
+# UFW is specific to Ubuntu/Debian
+- name: Configure UFW (Ubuntu only)
+  block:
+    - name: Enable UFW
+      ufw:
+        state: enabled
+        policy: deny
+    - name: Allow VPC traffic
+      ufw:
+        rule: allow
+        port: "{{ item }}"
+        src: "{{ vpc_cidr | default('10.0.0.0/16') }}"
+      loop:
+        - "22"
+        - "3000"
+  when: ansible_os_family == 'Debian'

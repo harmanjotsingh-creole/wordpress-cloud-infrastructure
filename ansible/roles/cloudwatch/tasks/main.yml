@@ -1,0 +1,35 @@
+---
+- name: Install CloudWatch Agent (AL2023)
+  package:
+    name: amazon-cloudwatch-agent
+    state: present
+  when: ansible_os_family == 'RedHat'
+
+- name: Install CloudWatch Agent (Ubuntu)
+  block:
+    - name: Download CloudWatch Agent
+      get_url:
+        url: "https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb"
+        dest: /tmp/amazon-cloudwatch-agent.deb
+    - name: Install CloudWatch Agent
+      apt:
+        deb: /tmp/amazon-cloudwatch-agent.deb
+        state: present
+  when: ansible_os_family == 'Debian'
+
+- name: Create CloudWatch Agent config directory
+  file:
+    path: /opt/aws/amazon-cloudwatch-agent/etc
+    state: directory
+
+- name: Deploy CloudWatch Agent configuration
+  template:
+    src: cloudwatch-config.json.j2
+    dest: /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+  notify: restart cloudwatch agent
+
+- name: Start and enable CloudWatch Agent
+  systemd:
+    name: amazon-cloudwatch-agent
+    state: started
+    enabled: yes

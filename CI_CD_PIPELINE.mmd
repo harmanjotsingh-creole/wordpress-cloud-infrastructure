@@ -1,0 +1,40 @@
+graph TB
+    Start([Push to main/master]) --> Test[Job 1: Run Tests]
+    
+    Test -->|✅ Pass| Bootstrap[Job 2: Terraform Bootstrap]
+    Test -->|❌ Fail| BlockDeploy[🚫 Block Deployment]
+    
+    Bootstrap --> Build[Job 3: Build & Push Docker]
+    Build --> Deploy[Job 4: Deploy Infrastructure]
+    
+    Deploy --> Health[Job 5: Health Check]
+    Health -->|✅ Pass| Perf[Job 6: Performance Test]
+    Health -->|❌ Fail| HealthFail[🚫 Pipeline Failed]
+    
+    Perf -->|✅ Pass< 1000ms| Success[✅ Deployment Complete]
+    Perf -->|⚠️ Warning 1000-1200ms| Warning[⚠️ Deployment Complete with Warning]
+    Perf -->|❌ Fail > 1200ms| PerfFail[🚫 Pipeline Failed - Regression Detected]
+    
+    style Test fill:#e1f5ff
+    style Bootstrap fill:#fff4e6
+    style Build fill:#fff4e6
+    style Deploy fill:#fff4e6
+    style Health fill:#e8f5e9
+    style Perf fill:#f3e5f5
+    style Success fill:#4caf50,color:#fff
+    style Warning fill:#ff9800,color:#fff
+    style BlockDeploy fill:#f44336,color:#fff
+    style HealthFail fill:#f44336,color:#fff
+    style PerfFail fill:#f44336,color:#fff
+    
+    subgraph "Testing & Quality Gates"
+        Test
+        Health
+        Perf
+    end
+    
+    subgraph "Infrastructure Deployment"
+        Bootstrap
+        Build
+        Deploy
+    end

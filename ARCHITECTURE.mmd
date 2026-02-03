@@ -1,0 +1,165 @@
+%% WordPress Demo API - Production Architecture Diagram
+%% Multi-Tier Architecture on AWS with CI/CD, Monitoring, and Backup
+
+graph TB
+    subgraph "External Access"
+        USER[End Users]
+        DEV[Developers]
+    end
+
+    subgraph "CI/CD Pipeline - Automated Deployment"
+        GH[GitHub Repository]
+        GHA[GitHub Actions]
+        ECR[Amazon ECR<br/>Docker Registry]
+        
+        GH -->|Push to main| GHA
+        GHA -->|1. Bootstrap S3 Buckets| S3STATE[S3: Terraform State]
+        GHA -->|2. Upload Playbooks| S3ANSIBLE[S3: Ansible]
+        GHA -->|3. Build & Push| ECR
+        GHA -->|4. Deploy Infrastructure| TF[Terraform Apply]
+        GHA -->|5. Health Check| HC[Health Validation]
+    end
+
+    subgraph "AWS Cloud - us-east-1"
+        subgraph "Public Tier - Load Balancing"
+            IGW[Internet Gateway]
+            ALB[Application Load Balancer<br/>Method-based Routing]
+            
+            IGW --> ALB
+        end
+        
+        subgraph "Private Tier - Application Layer"
+            subgraph "Reader Auto Scaling Group"
+                R1[Reader Instance 1<br/>t3.small]
+                R2[Reader Instance 2<br/>t3.small]
+                R3[Reader Instance N<br/>t3.small<br/>Min: 2, Max: 5]
+            end
+            
+            subgraph "Writer Auto Scaling Group"
+                W1[Writer Instance<br/>t3.small<br/>Fixed: 1]
+            end
+            
+            ALB -->|GET Requests| R1
+            ALB -->|GET Requests| R2
+            ALB -->|GET Requests| R3
+            ALB -->|POST/PUT/DELETE| W1
+        end
+        
+        subgraph "Private Tier - Data Layer"
+            EFS[Elastic File System<br/>Multi-AZ<br/>SQLite Database<br/>Encrypted at Rest]
+            
+            R1 -.->|Mount /mnt/efs| EFS
+            R2 -.->|Mount /mnt/efs| EFS
+            R3 -.->|Mount /mnt/efs| EFS
+            W1 -.->|Mount /mnt/efs| EFS
+        end
+        
+        subgraph "Storage & Backup Layer"
+            S3BACKUP[S3: Backups<br/>Daily Automated<br/>7-Day Retention]
+            
+            W1 -->|Daily 2 AM<br/>SQLite .backup| S3BACKUP
+        end
+        
+        subgraph "Monitoring & Logging Layer - Off-Host"
+            CWL[CloudWatch Logs<br/>- System Logs<br/>- Docker Logs<br/>- User Data Logs<br/>- Backup Logs]
+            CWM[CloudWatch Metrics<br/>- ALB Metrics<br/>- EC2 Metrics<br/>- ASG Metrics]
+            CWD[CloudWatch Dashboard<br/>Historical Metrics<br/>Performance Bottlenecks]
+            CWA[CloudWatch Alarms<br/>Auto-Scaling Triggers<br/>Performance Regression Detection]
+            
+            R1 -->|Push Logs| CWL
+            R2 -->|Push Logs| CWL
+            R3 -->|Push Logs| CWL
+            W1 -->|Push Logs| CWL
+            
+            ALB -->|Metrics| CWM
+            R1 -->|Metrics| CWM
+            R2 -->|Metrics| CWM
+            R3 -->|Metrics| CWM
+            W1 -->|Metrics| CWM
+            
+            CWM --> CWD
+            CWM --> CWA
+            CWA -->|Scale Up/Down| R1
+            CWA -->|Scale Up/Down| R2
+            CWA -->|Scale Up/Down| R3
+        end
+        
+        subgraph "Security & Access Layer"
+            IAM[IAM Roles<br/>Instance Profiles]
+            PST[Parameter Store<br/>JWT_SECRET]
+            SSM[Systems Manager<br/>Session Manager]
+            SG[Security Groups<br/>Network Isolation]
+            
+            R1 -.->|Assume Role| IAM
+            R2 -.->|Assume Role| IAM
+            R3 -.->|Assume Role| IAM
+            W1 -.->|Assume Role| IAM
+            
+            R1 -.->|Read Secret| PST
+            R2 -.->|Read Secret| PST
+            R3 -.->|Read Secret| PST
+            W1 -.->|Read Secret| PST
+            
+            DEV -.->|Secure Access| SSM
+            SSM -.->|No SSH Keys| R1
+            SSM -.->|No SSH Keys| R2
+            SSM -.->|No SSH Keys| R3
+            SSM -.->|No SSH Keys| W1
+        end
+        
+        subgraph "Configuration Management - Ansible"
+            S3ANSIBLE
+            ANSIBLE[Ansible Playbooks<br/>Masterless via S3<br/>- Docker Role<br/>- CloudWatch Role<br/>- EFS Role<br/>- Security Role<br/>- Application Role]
+            
+            S3ANSIBLE -->|Download| ANSIBLE
+            ANSIBLE -->|Configure| R1
+            ANSIBLE -->|Configure| R2
+            ANSIBLE -->|Configure| R3
+            ANSIBLE -->|Configure| W1
+        end
+        
+        subgraph "Networking Layer"
+            VPC[VPC: 10.0.0.0/16]
+            PUB1[Public Subnet AZ-1]
+            PUB2[Public Subnet AZ-2]
+            PRIV1[Private Subnet AZ-1]
+            PRIV2[Private Subnet AZ-2]
+            NAT[NAT Gateway]
+            
+            VPC --> PUB1
+            VPC --> PUB2
+            VPC --> PRIV1
+            VPC --> PRIV2
+            
+            PUB1 --> ALB
+            PUB2 --> ALB
+            
+            PRIV1 --> R1
+            PRIV1 --> R2
+            PRIV2 --> R3
+            PRIV2 --> W1
+            
+            PRIV1 --> NAT
+            PRIV2 --> NAT
+            NAT --> IGW
+        end
+    end
+
+    USER -->|HTTPS/HTTP| IGW
+    
+    %% Styling
+    classDef cicd fill:#e1f5ff,stroke:#01579b,stroke-width:2px
+    classDef compute fill:#fff3e0,stroke:#e65100,stroke-width:2px
+    classDef storage fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
+    classDef monitoring fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px
+    classDef security fill:#fce4ec,stroke:#880e4f,stroke-width:2px
+    classDef network fill:#e0f2f1,stroke:#004d40,stroke-width:2px
+    classDef external fill:#fff9c4,stroke:#f57f17,stroke-width:2px
+    
+    class GH,GHA,ECR,TF,HC cicd
+    class R1,R2,R3,W1,ALB compute
+    class EFS,S3BACKUP,S3STATE,S3ANSIBLE storage
+    class CWL,CWM,CWD,CWA monitoring
+    class IAM,PST,SSM,SG security
+    class VPC,PUB1,PUB2,PRIV1,PRIV2,NAT,IGW network
+    class USER,DEV external

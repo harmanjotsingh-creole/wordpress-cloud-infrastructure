@@ -1,0 +1,35 @@
+---
+- name: Configure WordPress Demo API EC2 Instance
+  hosts: localhost
+  connection: local
+  become: yes
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+
+  tasks:
+    - name: Include Docker role
+      include_role:
+        name: docker
+
+    - name: Include CloudWatch role
+      include_role:
+        name: cloudwatch
+
+    - name: Include EFS role
+      include_role:
+        name: efs
+
+    - name: Include Security role
+      include_role:
+        name: security
+
+    - name: Include Application role
+      include_role:
+        name: application
+
+  handlers:
+    - name: restart cloudwatch agent
+      systemd:
+        name: amazon-cloudwatch-agent
+        state: restarted
+      become: yes
